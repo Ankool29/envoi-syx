@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Envoi SysEx</title>
+<meta name="description" content="Envoie un fichier .syx (firmware, presets) à un appareil MIDI USB depuis Chrome, avec pause réglable entre les messages.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calme, technique, rassurant — une opération délicate.
+   IDEA: un panneau de flashage d'atelier, une seule ligne de progression.
+   PICTURE: la grande barre de progression + le compteur de messages.
+   COLOUR and TYPE: blanc / nuit #0e1116, bleu #0a5cff, rouge #e6261f pour les alertes ; Figtree.
+   LAYOUT: une colonne, étapes 1-2-3 reliées par un trait épais. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#11151c,#e9edf3);--mute:light-dark(#5b6472,#9aa4b2);--line:light-dark(#e3e7ee,#232a35);--card:light-dark(#f5f7fa,#151a22);--blue:#0a5cff;--red:#e6261f;--ok:#00a05a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+main{max-width:640px;margin:0 auto;padding:24px 18px 60px}
+h1{font-size:34px;line-height:1.05;font-weight:800;margin:4px 0 6px;text-wrap:balance}
+h2{font-size:19px;margin:0 0 10px}
+p{margin:0 0 10px}.mute{color:var(--mute);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+.alert{border-radius:12px;padding:12px 14px;font-size:15px;margin:14px 0;background:color-mix(in srgb,var(--red) 12%,transparent);border:1px solid color-mix(in srgb,var(--red) 45%,transparent)}
+.alert[hidden]{display:none}
+</style>
+<h1>Envoi de firmware .syx</h1>
+<p class="mute">Depuis Chrome sur Android, en USB-C. Rien ne quitte ton téléphone.</p>
+<div id="envErr" class="alert" hidden></div>
+
+<style>
+.steps{position:relative;margin-top:22px;padding-left:34px}
+.steps::before{content:"";position:absolute;left:11px;top:14px;bottom:14px;width:4px;border-radius:2px;background:var(--blue)}
+.step{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+.step::before{content:attr(data-n);position:absolute;left:-34px;top:14px;width:26px;height:26px;border-radius:50%;background:var(--blue);color:#fff;font-weight:800;font-size:14px;display:grid;place-items:center}
+select,input[type=number]{font:inherit;font-size:16px;min-height:44px;width:100%;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--blue);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,select:focus-visible,input:focus-visible,label.file:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>select{flex:1 1 200px}
+label.file{display:flex;align-items:center;justify-content:center;min-height:56px;border:2px dashed var(--line);border-radius:12px;cursor:pointer;font-weight:600;padding:8px;text-align:center}
+label.file input{position:absolute;opacity:0;width:1px;height:1px}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:12px 0 0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.check{display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:15px}
+.check input{width:22px;height:22px;flex:none;margin-top:1px}
+</style>
+<section class="steps">
+  <div class="step" data-n="1">
+    <h2>Appareil MIDI</h2>
+    <div class="row">
+      <select id="out" aria-label="Sortie MIDI"><option>Accès MIDI non demandé</option></select>
+      <button id="connect">Autoriser le MIDI</button>
+    </div>
+    <p class="mute" style="margin-top:10px">L'OXI doit être en mode USB Device (pas Host) et le câble doit transporter les données. Si rien n'apparaît, débranche puis rebranche.</p>
+  </div>
+
+  <div class="step" data-n="2">
+    <h2>Fichier .syx</h2>
+    <label class="file"><input id="file" type="file" accept=".syx,application/octet-stream"><span id="fileLbl">Choisir le fichier de firmware</span></label>
+    <dl id="info" hidden></dl>
+    <div id="fileWarn" class="alert" hidden></div>
+  </div>
+
+  <div class="step" data-n="3">
+    <h2>Envoi</h2>
+    <label for="delay" class="mute">Pause entre deux messages (ms)</label>
+    <input id="delay" type="number" min="0" max="1000" step="5" value="30">
+    <p class="mute" style="margin-top:6px">Plus c'est long, plus c'est sûr. En cas d'échec, recommence avec 60 ou 100.</p>
+    <label class="check"><input type="checkbox" id="ok1"> <span>J'ai sauvegardé mes projets, l'OXI est chargé et en mode mise à jour si la procédure le demande.</span></label>
+    <label class="check"><input type="checkbox" id="ok2"> <span>Je ne touche ni au câble ni à l'écran pendant l'envoi.</span></label>
+    <div class="row"><button id="send" disabled>Envoyer</button><button id="stop" class="ghost" disabled>Arrêter</button></div>
+  </div>
+</section>
+
+<style>
+.prog{margin-top:8px}
+.big{font-size:48px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.bar{height:18px;border-radius:9px;background:var(--line);overflow:hidden;margin:12px 0 6px}
+.bar>i{display:block;height:100%;width:0;background:var(--blue);transition:width .2s}
+.bar.done>i{background:var(--ok)}.bar.err>i{background:var(--red)}
+#status{font-weight:600}
+pre#log{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13px;line-height:1.45;max-height:260px;overflow:auto;white-space:pre-wrap;margin-top:14px}
+</style>
+<section class="prog" aria-live="polite">
+  <div class="big" id="pct">0 %</div>
+  <div class="bar" id="bar"><i></i></div>
+  <div class="row" style="justify-content:space-between"><span id="status">En attente</span><span class="mute" id="count">0 / 0 messages</span></div>
+  <pre id="log"></pre>
+</section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const log=t=>{const d=new Date();const s=d.toTimeString().slice(0,8);$('log').textContent+=`[${s}] ${t}\n`;$('log').scrollTop=1e9};
+const hex=(a,n=12)=>Array.from(a.slice(0,n),b=>b.toString(16).padStart(2,'0').toUpperCase()).join(' ')+(a.length>n?' …':'');
+const fmt=n=>n.toLocaleString('fr-FR');
+let access=null,msgs=[],running=false,stopReq=false,wake=null;
+
+function envCheck(){
+  const e=[];
+  if(!window.isSecureContext)e.push("La page doit être ouverte en HTTPS (par exemple GitHub Pages), sinon Chrome bloque le MIDI.");
+  if(!navigator.requestMIDIAccess)e.push("Ce navigateur ne gère pas le Web MIDI. Ouvre la page dans Chrome (pas dans l'app Claude ni Firefox).");
+  if(e.length){$('envErr').textContent=e.join(' ');$('envErr').hidden=false}
+}
+envCheck();
+
+function fillOutputs(){
+  const sel=$('out'),prev=sel.value;sel.innerHTML='';
+  const outs=[...access.outputs.values()];
+  if(!outs.length){sel.innerHTML='<option value="">Aucun appareil détecté</option>'}
+  for(const o of outs){const op=document.createElement('option');op.value=o.id;op.textContent=o.name+(o.manufacturer?' — '+o.manufacturer:'');sel.append(op)}
+  const oxi=outs.find(o=>/oxi/i.test(o.name));
+  if(outs.some(o=>o.id===prev))sel.value=prev;else if(oxi)sel.value=oxi.id;
+  for(const i of access.inputs.values())i.onmidimessage=ev=>{const d=ev.data;if(d[0]===0xF0)log('Reçu SysEx ('+d.length+' o) : '+hex(d))};
+  refresh();
+}
+
+$('connect').onclick=async()=>{
+  try{access=await navigator.requestMIDIAccess({sysex:true});access.onstatechange=fillOutputs;fillOutputs();$('connect').textContent='Actualiser';log('Accès MIDI + SysEx autorisé.')}
+  catch(err){log('Accès MIDI refusé : '+err.message);$('envErr').textContent="Accès MIDI refusé. Dans Chrome : cadenas à gauche de l'adresse → Autorisations → Appareils MIDI → Autoriser, puis recharge.";$('envErr').hidden=false}
+};
+
+function parse(u8){
+  const out=[];let stray=0,i=0,unterminated=false;
+  while(i<u8.length){
+    if(u8[i]!==0xF0){stray++;i++;continue}
+    let j=i+1;while(j<u8.length&&u8[j]!==0xF7){if(u8[j]===0xF0)break;j++}
+    if(j>=u8.length||u8[j]!==0xF7){unterminated=true;i=j;continue}
+    out.push(u8.subarray(i,j+1));i=j+1;
+  }
+  return{out,stray,unterminated};
+}
+
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  const u8=new Uint8Array(await f.arrayBuffer());
+  const r=parse(u8);msgs=r.out;
+  $('fileLbl').textContent=f.name;
+  const biggest=msgs.reduce((m,x)=>Math.max(m,x.length),0);
+  const man=msgs[0]?(msgs[0][1]===0?hex(msgs[0].subarray(1,4),3):hex(msgs[0].subarray(1,2),1)):'—';
+  const rows=[['Taille',fmt(u8.length)+' octets'],['Messages SysEx',fmt(msgs.length)],['Plus gros message',fmt(biggest)+' octets'],['ID fabricant',man],['Début',msgs[0]?hex(msgs[0],10):'—']];
+  const dl=$('info');dl.innerHTML='';
+  for(const[k,v]of rows){const dt=document.createElement('dt');dt.textContent=k;const dd=document.createElement('dd');dd.textContent=v;dl.append(dt,dd)}
+  dl.hidden=false;
+  const w=[];
+  if(!msgs.length)w.push("Aucun message SysEx trouvé : ce n'est pas un fichier .syx valide.");
+  if(r.unterminated)w.push('Un message ne se termine pas par F7 : fichier peut-être incomplet. Retélécharge-le.');
+  if(r.stray)w.push(fmt(r.stray)+' octets hors messages SysEx seront ignorés.');
+  if(/beta/i.test(f.name))w.push('Le nom contient « BETA » : c\'est une version de test.');
+  $('fileWarn').textContent=w.join(' ');$('fileWarn').hidden=!w.length;
+  log(`Fichier « ${f.name} » : ${msgs.length} messages, ${fmt(u8.length)} octets.`);
+  setProg(0);refresh();
+};
+
+function refresh(){
+  const ready=access&&$('out').value&&msgs.length&&$('ok1').checked&&$('ok2').checked;
+  $('send').disabled=!ready||running;$('stop').disabled=!running;
+  $('file').disabled=running;$('out').disabled=running;$('delay').disabled=running;
+}
+$('ok1').onchange=refresh;$('ok2').onchange=refresh;$('out').onchange=refresh;
+
+function setProg(n,state){
+  const p=msgs.length?Math.floor(n/msgs.length*100):0;
+  $('pct').textContent=p+' %';$('bar').firstElementChild.style.width=p+'%';
+  $('bar').className='bar'+(state?' '+state:'');
+  $('count').textContent=fmt(n)+' / '+fmt(msgs.length)+' messages';
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+$('send').onclick=async()=>{
+  const out=access.outputs.get($('out').value);if(!out)return;
+  const delay=Math.max(0,+$('delay').value||0);
+  running=true;stopReq=false;refresh();
+  try{wake=await navigator.wakeLock?.request('screen')}catch(_){}
+  $('status').textContent='Envoi en cours… ne touche à rien';
+  log(`Envoi vers « ${out.name} », pause ${delay} ms.`);
+  const t0=performance.now();let n=0,failed=false;
+  try{
+    for(const m of msgs){
+      if(stopReq)break;
+      if(out.state!=='connected')throw new Error('appareil déconnecté');
+      out.send(m);n++;
+      if(n%10===0||n===msgs.length)setProg(n);
+      await sleep(delay);
+    }
+    await sleep(800);
+  }catch(err){failed=true;log('Erreur : '+err.message)}
+  const secs=((performance.now()-t0)/1000).toFixed(1);
+  if(failed){setProg(n,'err');$('status').textContent='Échec. Remets l\'OXI en mode mise à jour et recommence.'}
+  else if(stopReq){setProg(n,'err');$('status').textContent='Arrêté. Recommence l\'envoi depuis le début.';log(`Arrêté après ${n} messages.`)}
+  else{setProg(n,'done');$('status').textContent='Envoyé. Attends que l\'OXI redémarre seul.';log(`Terminé : ${n} messages en ${secs} s.`)}
+  try{await wake?.release()}catch(_){}
+  running=false;refresh();
+};
+$('stop').onclick=()=>{stopReq=true};
+document.addEventListener('visibilitychange',()=>{if(running&&document.visibilityState==='hidden')log("Attention : la page est passée en arrière-plan, l'envoi peut ralentir.")});
+}
+</script>
+</body>
+</html>
