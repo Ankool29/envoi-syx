@@ -60,6 +60,7 @@ dt{color:var(--mute)}dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap
       <select id="out" aria-label="Sortie MIDI"><option>Accès MIDI non demandé</option></select>
       <button id="connect">Autoriser le MIDI</button>
     </div>
+    <pre id="ports" class="mute" style="margin:10px 0 0;white-space:pre-wrap;font-size:13px"></pre>
     <p class="mute" style="margin-top:10px">L'OXI doit être en mode USB Device (pas Host) et le câble doit transporter les données. Si rien n'apparaît, débranche puis rebranche.</p>
   </div>
 
@@ -121,12 +122,14 @@ function fillOutputs(){
   for(const o of outs){const op=document.createElement('option');op.value=o.id;op.textContent=o.name+(o.manufacturer?' — '+o.manufacturer:'');sel.append(op)}
   const oxi=outs.find(o=>/oxi/i.test(o.name));
   if(outs.some(o=>o.id===prev))sel.value=prev;else if(oxi)sel.value=oxi.id;
+  const ports=[...access.outputs.values()].map(o=>'sortie : '+o.name+' ('+o.state+')').concat([...access.inputs.values()].map(i=>'entrée : '+i.name+' ('+i.state+')'));
+  $('ports').textContent=ports.length?ports.join('\n'):'Aucun port MIDI vu par Chrome.';
   for(const i of access.inputs.values())i.onmidimessage=ev=>{const d=ev.data;if(d[0]===0xF0)log('Reçu SysEx ('+d.length+' o) : '+hex(d))};
   refresh();
 }
 
 $('connect').onclick=async()=>{
-  try{access=await navigator.requestMIDIAccess({sysex:true});access.onstatechange=fillOutputs;fillOutputs();$('connect').textContent='Actualiser';log('Accès MIDI + SysEx autorisé.')}
+  try{access=await navigator.requestMIDIAccess({sysex:true});access.onstatechange=e=>{log('Port '+(e.port.type==='output'?'sortie':'entrée')+' « '+e.port.name+' » : '+e.port.state);fillOutputs()};fillOutputs();$('connect').textContent='Actualiser';log('Accès MIDI + SysEx autorisé.')}
   catch(err){log('Accès MIDI refusé : '+err.message);$('envErr').textContent="Accès MIDI refusé. Dans Chrome : cadenas à gauche de l'adresse → Autorisations → Appareils MIDI → Autoriser, puis recharge.";$('envErr').hidden=false}
 };
 
