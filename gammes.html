@@ -96,6 +96,24 @@ td button{min-height:40px;padding:0 10px}
   <p class="mute" style="margin-top:6px">Touche un numéro de degré dans le tableau pour l'entendre seul.</p>
 </section>
 
+
+<style>
+#pb td.v{font-weight:700;text-align:right}#pb td.r{text-align:right;color:var(--mute)}
+</style>
+<section class="card">
+  <h2>Tricher au pitch bend</h2>
+  <p class="mute">Pour chaque degré : la note à placer dans l'OXI, puis la valeur de pitch bend à mettre sur ce pas (lane de modulation). Le pitch bend agit sur tout le canal : une seule note à la fois.</p>
+  <div class="grid2">
+    <div><label class="f" for="bendR">Plage de bend du synthé (± demi-tons)</label><input id="bendR" type="number" min="1" max="96" value="2"></div>
+    <div><label class="f" for="oxiMax">Valeur max affichée par l'OXI (bend à fond)</label><input id="oxiMax" type="number" value="100"></div>
+  </div>
+  <label class="check" style="display:flex;gap:10px;align-items:center;margin-top:10px;font-size:15px"><input type="checkbox" id="uni" style="width:22px;height:22px;min-height:0;flex:none"> <span>L'OXI affiche le bend de 0 à max, avec le centre (pas de bend) à max/2</span></label>
+  <div style="overflow-x:auto;margin-top:8px"><table id="pb">
+    <thead><tr><th>#</th><th>Note à jouer</th><th style="text-align:right">Bend</th><th style="text-align:right">Valeur OXI</th><th style="text-align:right">Reste</th><th style="text-align:right">MIDI 14 bits</th></tr></thead>
+    <tbody id="pbRows"></tbody>
+  </table></div>
+  <p class="mute" id="pbNote" style="margin-top:8px"></p>
+</section>
 <style>
 pre#out{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px;white-space:pre-wrap;max-height:220px;overflow:auto}
 #msg{font-weight:600;min-height:1.5em}
@@ -187,6 +205,7 @@ function draw(){
     if(!small&&W>300)s+=`<text x="${ix}" y="${iy}" font-size="11" fill="var(--ink)" text-anchor="middle" dominant-baseline="middle">${i===0?'1/1':i}</text>`});
   s+=`<text x="${cx}" y="${cy-8}" font-size="26" font-weight="800" fill="var(--ink)" text-anchor="middle">${all.length}</text><text x="${cx}" y="${cy+14}" font-size="12" fill="var(--mute)" text-anchor="middle">notes par période</text>`;
   dial.innerHTML=s;
+  if(typeof renderPB==='function')renderPB();
 }
 const ro=new ResizeObserver(draw);ro.observe(dial);
 
@@ -220,6 +239,27 @@ $('edoGo').onclick=()=>{const n=Math.max(1,Math.min(96,parseInt($('edoN').value)
 
 $('dl').onclick=()=>{const blob=new Blob([$('out').textContent],{type:'text/plain'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname()+'.scl';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);$('msg').style.color='';$('msg').textContent='Fichier '+fname()+'.scl téléchargé.'};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('out').textContent);$('msg').textContent='Texte copié.'}catch(_){$('msg').textContent='Copie refusée.'}};
+
+function renderPB(){
+  const R=Math.max(1,+$('bendR').value||2),M=Math.max(1,+$('oxiMax').value||100),uni=$('uni').checked;
+  const all=[0,...S.deg.map(cents)];const tb=$('pbRows');tb.innerHTML='';
+  const unit=uni?R*100/(M/2):R*100/M;
+  all.forEach((c,i)=>{const tr=document.createElement('tr');
+    if(isNaN(c)){tr.innerHTML=`<td class="n">${i}</td><td colspan="5">—</td>`;tb.append(tr);return}
+    const st=Math.round(c/100),dev=c-st*100;
+    const raw=dev/unit,val=Math.round(raw),rest=dev-val*unit;
+    const shown=uni?Math.round(M/2+val):val;
+    const midi=Math.max(0,Math.min(16383,Math.round(8192+dev/(R*100)*8192)));
+    const oct=Math.floor(st/12),name=NOTES[((st%12)+12)%12]+(oct?(oct>0?' +':' ')+oct+' oct':'');
+    tr.innerHTML=`<td class="n">${i===0?'1/1':i}</td><td></td><td class="c"></td><td class="v"></td><td class="r"></td><td class="r"></td>`;
+    const td=tr.children;td[1].textContent=name;td[2].textContent=(dev>=0?'+':'−')+Math.abs(dev).toFixed(1)+' c';
+    td[3].textContent=Math.abs(dev)<0.05?(uni?String(Math.round(M/2)):'0'):String(shown);
+    td[4].textContent=Math.abs(rest)<0.05?'0 c':(rest>=0?'+':'−')+Math.abs(rest).toFixed(1)+' c';td[5].textContent=midi;
+    tb.append(tr)});
+  $('pbNote').textContent=`1 cran de l'OXI ≈ ${unit.toFixed(1)} cents avec ±${R} demi-tons. Règle la même plage de bend sur ton synthé. Les notes sont relatives à la note de base de la gamme.`;
+}
+['bendR','oxiMax','uni'].forEach(id=>$(id).addEventListener('input',()=>{renderPB();try{localStorage.setItem('pbcfg',JSON.stringify({r:$('bendR').value,m:$('oxiMax').value,u:$('uni').checked}))}catch(_){}}));
+try{const c=JSON.parse(localStorage.getItem('pbcfg'));if(c){$('bendR').value=c.r;$('oxiMax').value=c.m;$('uni').checked=!!c.u}}catch(_){}
 
 load();update();
 }
