@@ -105,7 +105,7 @@ td button{min-height:40px;padding:0 10px}
   <p class="mute">Pour chaque degré : la note à placer dans l'OXI, puis la valeur de pitch bend à mettre sur ce pas (lane de modulation). Le pitch bend agit sur tout le canal : une seule note à la fois.</p>
   <div class="grid2">
     <div><label class="f" for="bendR">Plage de bend du synthé (± demi-tons)</label><input id="bendR" type="number" min="1" max="96" value="2"></div>
-    <div><label class="f" for="oxiMax">Valeur max affichée par l'OXI (bend à fond)</label><input id="oxiMax" type="number" value="100"></div>
+    <div><label class="f" for="oxiMax">Valeur max affichée par l'OXI (bend à fond)</label><input id="oxiMax" type="number" value="127"></div>
   </div>
   <label class="check" style="display:flex;gap:10px;align-items:center;margin-top:10px;font-size:15px"><input type="checkbox" id="uni" style="width:22px;height:22px;min-height:0;flex:none"> <span>L'OXI affiche le bend de 0 à max, avec le centre (pas de bend) à max/2</span></label>
   <div style="overflow-x:auto;margin-top:8px"><table id="pb">
@@ -258,8 +258,8 @@ function renderPB(){
     tb.append(tr)});
   $('pbNote').textContent=`1 cran de l'OXI ≈ ${unit.toFixed(1)} cents avec ±${R} demi-tons. Règle la même plage de bend sur ton synthé. Les notes sont relatives à la note de base de la gamme.`;
 }
-['bendR','oxiMax','uni'].forEach(id=>$(id).addEventListener('input',()=>{renderPB();try{localStorage.setItem('pbcfg',JSON.stringify({r:$('bendR').value,m:$('oxiMax').value,u:$('uni').checked}))}catch(_){}}));
-try{const c=JSON.parse(localStorage.getItem('pbcfg'));if(c){$('bendR').value=c.r;$('oxiMax').value=c.m;$('uni').checked=!!c.u}}catch(_){}
+['bendR','oxiMax','uni'].forEach(id=>$(id).addEventListener('input',()=>{renderPB();try{localStorage.setItem('pbcfg2',JSON.stringify({r:$('bendR').value,m:$('oxiMax').value,u:$('uni').checked}))}catch(_){}}));
+try{const c=JSON.parse(localStorage.getItem('pbcfg2'));if(c){$('bendR').value=c.r;$('oxiMax').value=c.m;$('uni').checked=!!c.u}}catch(_){}
 
 load();update();
 }
