@@ -78,8 +78,8 @@ dt{color:var(--mute)}dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap
     <p class="mute" style="margin-top:6px">Plus c'est long, plus c'est sûr. En cas d'échec, recommence avec 60 ou 100.</p>
     <label class="check"><input type="checkbox" id="ok1"> <span>J'ai sauvegardé mes projets, l'OXI est chargé et en mode mise à jour si la procédure le demande.</span></label>
     <label class="check"><input type="checkbox" id="ok2"> <span>Je ne touche ni au câble ni à l'écran pendant l'envoi.</span></label>
-    <div class="row"><button id="sendUsb" disabled>Envoyer en USB direct</button><button id="send" class="ghost" disabled>Envoyer en MIDI</button><button id="stop" class="ghost" disabled>Arrêter</button></div>
-    <p class="mute" style="margin-top:8px">En mode mise à jour, utilise « USB direct » : Android ne présente pas l'OXI au MIDI de Chrome dans ce mode. L'étape 1 n'est alors pas nécessaire.</p>
+    <div class="row"><button id="sendUsb" disabled hidden>Envoyer en USB direct</button><button id="send" disabled>Envoyer en MIDI</button><button id="stop" class="ghost" disabled>Arrêter</button></div>
+    <p class="mute" style="margin-top:8px">En mode mise à jour, Android ne présente pas l'OXI au MIDI de Chrome, et Chrome interdit l'accès USB direct aux appareils audio/MIDI. Dans ce mode, il faut une app Android native.</p>
   </div>
 </section>
 
