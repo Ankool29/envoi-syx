@@ -78,7 +78,8 @@ dt{color:var(--mute)}dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap
     <p class="mute" style="margin-top:6px">Plus c'est long, plus c'est sûr. En cas d'échec, recommence avec 60 ou 100.</p>
     <label class="check"><input type="checkbox" id="ok1"> <span>J'ai sauvegardé mes projets, l'OXI est chargé et en mode mise à jour si la procédure le demande.</span></label>
     <label class="check"><input type="checkbox" id="ok2"> <span>Je ne touche ni au câble ni à l'écran pendant l'envoi.</span></label>
-    <div class="row"><button id="send" disabled>Envoyer</button><button id="stop" class="ghost" disabled>Arrêter</button></div>
+    <div class="row"><button id="sendUsb" disabled>Envoyer en USB direct</button><button id="send" class="ghost" disabled>Envoyer en MIDI</button><button id="stop" class="ghost" disabled>Arrêter</button></div>
+    <p class="mute" style="margin-top:8px">En mode mise à jour, utilise « USB direct » : Android ne présente pas l'OXI au MIDI de Chrome dans ce mode. L'étape 1 n'est alors pas nécessaire.</p>
   </div>
 </section>
 
@@ -178,8 +179,9 @@ $('file').onchange=async e=>{
 };
 
 function refresh(){
-  const ready=access&&$('out').value&&msgs.length&&$('ok1').checked&&$('ok2').checked;
-  $('send').disabled=!ready||running;$('stop').disabled=!running;
+  const base=msgs.length&&$('ok1').checked&&$('ok2').checked;
+  const ready=access&&$('out').value&&base;
+  $('send').disabled=!ready||running;$('sendUsb').disabled=!base||running||!navigator.usb;$('stop').disabled=!running;
   $('file').disabled=running;$('out').disabled=running;$('delay').disabled=running;
 }
 $('ok1').onchange=refresh;$('ok2').onchange=refresh;$('out').onchange=refresh;
@@ -257,6 +259,71 @@ $('usbBtn').onclick=async()=>{
   log('Diagnostic USB : '+(d.productName||h4(d.vendorId)+':'+h4(d.productId)));
 };
 $('usbCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('usbOut').textContent);$('usbCopy').textContent='Copié'}catch(_){$('usbCopy').textContent='Copie refusée'}};
+
+function toUsbMidi(m){
+  const a=[];let i=0;
+  while(i<m.length){const r=m.length-i;
+    if(r>3){a.push(0x04,m[i],m[i+1],m[i+2]);i+=3}
+    else{a.push(r===1?0x05:r===2?0x06:0x07,m[i],r>1?m[i+1]:0,r>2?m[i+2]:0);i+=r}}
+  return new Uint8Array(a);
+}
+const LEN={4:3,5:1,6:2,7:3};let rxBuf=[];
+function decodeIn(u8){
+  for(let k=0;k+3<u8.length;k+=4){const cin=u8[k]&15,n=LEN[cin];if(!n)continue;
+    for(let j=1;j<=n;j++)rxBuf.push(u8[k+j]);
+    if(cin!==4){log('Reçu de l\'OXI ('+rxBuf.length+' o) : '+hex(rxBuf,16));rxBuf=[]}}
+}
+let usbDev=null;
+async function pickUsb(){
+  const known=(await navigator.usb.getDevices()).find(d=>d.vendorId===0x28E9);
+  if(known)return known;
+  return navigator.usb.requestDevice({filters:[{vendorId:0x28E9}]});
+}
+$('sendUsb').onclick=async()=>{
+  let dev,epOut,epIn,ifn;
+  try{
+    dev=await pickUsb();
+    await dev.open();
+    if(!dev.configuration)await dev.selectConfiguration(dev.configurations[0].configurationValue);
+    for(const i of dev.configuration.interfaces)for(const a of i.alternates)
+      if(a.interfaceClass===1&&a.interfaceSubclass===3){ifn=i.interfaceNumber;
+        epOut=a.endpoints.find(e=>e.direction==='out')?.endpointNumber;epIn=a.endpoints.find(e=>e.direction==='in')?.endpointNumber}
+    if(ifn===undefined||!epOut)throw new Error('pas d\'interface MIDI USB sur cet appareil');
+    await dev.claimInterface(ifn);
+  }catch(err){
+    log('USB direct impossible : '+err.message);
+    $('status').textContent=/claim|access|security/i.test(err.message)?'Android garde l\'appareil : débranche, rebranche, recharge la page.':'Connexion USB impossible.';
+    try{await dev?.close()}catch(_){}
+    return;
+  }
+  usbDev=dev;log(`USB direct : « ${dev.productName} », interface ${ifn}, sortie ${epOut}, entrée ${epIn}.`);
+  let listening=true;
+  (async()=>{while(listening&&epIn){try{const r=await dev.transferIn(epIn,64);if(r.data?.byteLength)decodeIn(new Uint8Array(r.data.buffer))}catch(_){break}}})();
+  const delay=Math.max(0,+$('delay').value||0);
+  running=true;stopReq=false;refresh();
+  try{wake=await navigator.wakeLock?.request('screen')}catch(_){}
+  $('status').textContent='Envoi USB en cours… ne touche à rien';
+  const t0=performance.now();let n=0,failed=false;
+  try{
+    for(const m of msgs){
+      if(stopReq)break;
+      const pk=toUsbMidi(m);
+      for(let o=0;o<pk.length;o+=64){const r=await dev.transferOut(epOut,pk.subarray(o,o+64));if(r.status!=='ok')throw new Error('transfert '+r.status)}
+      n++;if(n%10===0||n===msgs.length)setProg(n);
+      if(delay)await sleep(delay);
+    }
+    await sleep(1500);
+  }catch(err){failed=true;log('Erreur USB : '+err.message)}
+  const secs=((performance.now()-t0)/1000).toFixed(1);
+  if(failed){setProg(n,'err');$('status').textContent='Échec. Remets l\'OXI en mode mise à jour et recommence.'}
+  else if(stopReq){setProg(n,'err');$('status').textContent='Arrêté. Recommence l\'envoi depuis le début.';log(`Arrêté après ${n} messages.`)}
+  else{setProg(n,'done');$('status').textContent='Envoyé. Attends que l\'OXI redémarre seul.';log(`Terminé en USB direct : ${n} messages en ${secs} s.`)}
+  listening=false;
+  try{await dev.releaseInterface(ifn)}catch(_){}
+  try{await dev.close()}catch(_){}
+  try{await wake?.release()}catch(_){}
+  running=false;refresh();
+};
 $('stop').onclick=()=>{stopReq=true};
 document.addEventListener('visibilitychange',()=>{if(running&&document.visibilityState==='hidden')log("Attention : la page est passée en arrière-plan, l'envoi peut ralentir.")});
 }
