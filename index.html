@@ -97,6 +97,18 @@ pre#log{background:var(--card);border:1px solid var(--line);border-radius:12px;p
   <div class="row" style="justify-content:space-between"><span id="status">En attente</span><span class="mute" id="count">0 / 0 messages</span></div>
   <pre id="log"></pre>
 </section>
+
+<style>
+.diag{margin-top:26px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+#usbOut{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 0}
+#usbOut:empty{display:none}
+</style>
+<section class="diag">
+  <h2>Diagnostic USB (lecture seule)</h2>
+  <p class="mute">Affiche comment l'OXI se présente au téléphone, par exemple en mode mise à jour. Rien n'est envoyé à l'appareil.</p>
+  <div class="row"><button id="usbBtn" class="ghost">Identifier l'appareil USB</button><button id="usbCopy" class="ghost" hidden>Copier le rapport</button></div>
+  <pre id="usbOut"></pre>
+</section>
 </main>
 
 <script>
@@ -205,6 +217,46 @@ $('send').onclick=async()=>{
   try{await wake?.release()}catch(_){}
   running=false;refresh();
 };
+
+const CLS={0:'défini par interface',1:'Audio',2:'Communication (CDC/série)',3:'HID',7:'Imprimante',8:'Stockage de masse',9:'Hub',10:'Données CDC',224:'Sans fil',239:'Divers',254:'Spécifique (DFU si sous-classe 1)',255:'Propriétaire du fabricant'};
+const h4=n=>'0x'+n.toString(16).padStart(4,'0').toUpperCase(),h2=n=>'0x'+n.toString(16).padStart(2,'0').toUpperCase();
+function ifaceLabel(a){
+  if(a.interfaceClass===1&&a.interfaceSubclass===3)return 'Audio / MIDI Streaming → MIDI USB standard';
+  if(a.interfaceClass===1&&a.interfaceSubclass===1)return 'Audio / Contrôle';
+  if(a.interfaceClass===254&&a.interfaceSubclass===1)return 'DFU (mise à jour de firmware)';
+  return CLS[a.interfaceClass]||'Inconnue';
+}
+$('usbBtn').onclick=async()=>{
+  const out=$('usbOut');
+  if(!navigator.usb){out.textContent="WebUSB n'est pas disponible : ouvre la page dans Chrome, en HTTPS.";return}
+  let d;
+  try{d=await navigator.usb.requestDevice({filters:[]})}
+  catch(err){out.textContent=err.name==='NotFoundError'?"Aucun appareil choisi. Si la liste était vide, Android ne voit pas l'OXI en USB du tout (câble, mode ou alimentation).":'Erreur : '+err.message;return}
+  const L=[];
+  L.push('Nom : '+(d.productName||'—'));
+  L.push('Fabricant : '+(d.manufacturerName||'—'));
+  L.push('Vendor ID : '+h4(d.vendorId)+'   Product ID : '+h4(d.productId));
+  L.push('Version USB : '+d.usbVersionMajor+'.'+d.usbVersionMinor+d.usbVersionSubminor+'   Version appareil : '+d.deviceVersionMajor+'.'+d.deviceVersionMinor+'.'+d.deviceVersionSubminor);
+  L.push('Classe appareil : '+h2(d.deviceClass)+' ('+(CLS[d.deviceClass]||'inconnue')+'), sous-classe '+h2(d.deviceSubclass)+', protocole '+h2(d.deviceProtocol));
+  const cfgs=d.configurations||[];
+  if(!cfgs.length)L.push('Aucune configuration lisible sans ouvrir l\'appareil.');
+  for(const c of cfgs){
+    L.push('');L.push('Configuration '+c.configurationValue+(c.configurationName?' « '+c.configurationName+' »':''));
+    for(const i of c.interfaces)for(const a of i.alternates){
+      L.push('  Interface '+i.interfaceNumber+(a.alternateSetting?' alt '+a.alternateSetting:'')+' : classe '+h2(a.interfaceClass)+' / sous-classe '+h2(a.interfaceSubclass)+' / protocole '+h2(a.interfaceProtocol));
+      L.push('    → '+ifaceLabel(a)+(a.interfaceName?' « '+a.interfaceName+' »':''));
+      for(const e of a.endpoints)L.push('    point '+e.endpointNumber+' '+(e.direction==='in'?'entrée':'sortie')+' '+e.type+' ('+e.packetSize+' o)');
+    }
+  }
+  const all=cfgs.flatMap(c=>c.interfaces.flatMap(i=>i.alternates));
+  L.push('');
+  if(all.some(a=>a.interfaceClass===1&&a.interfaceSubclass===3))L.push('Verdict : l\'appareil annonce du MIDI USB standard. S\'il n\'apparaît pas dans la liste MIDI, débranche, recharge la page et réessaie.');
+  else if(all.some(a=>a.interfaceClass===254&&a.interfaceSubclass===1))L.push('Verdict : mode DFU, ce n\'est pas du MIDI. Une app MIDI ne peut pas l\'atteindre.');
+  else if(all.length)L.push('Verdict : pas d\'interface MIDI. Le mode mise à jour utilise un autre protocole, réservé à l\'OXI App.');
+  out.textContent=L.join('\n');$('usbCopy').hidden=false;
+  log('Diagnostic USB : '+(d.productName||h4(d.vendorId)+':'+h4(d.productId)));
+};
+$('usbCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('usbOut').textContent);$('usbCopy').textContent='Copié'}catch(_){$('usbCopy').textContent='Copie refusée'}};
 $('stop').onclick=()=>{stopReq=true};
 document.addEventListener('visibilitychange',()=>{if(running&&document.visibilityState==='hidden')log("Attention : la page est passée en arrière-plan, l'envoi peut ralentir.")});
 }
