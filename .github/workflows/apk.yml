@@ -1,0 +1,59 @@
+name: APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Tests
+        run: gradle --no-daemon testDebugUnitTest
+
+      - name: Logs de test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: android/app/build/reports/tests/
+          if-no-files-found: ignore
+
+      - name: Construction de l'APK
+        run: |
+          export VERSION_CODE=$((1000 + ${{ github.run_number }}))
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../envoi-syx.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: envoi-syx-apk
+          path: envoi-syx.apk
+
+      - name: Release « latest »
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest envoi-syx.apk --title "Dernière version (${GITHUB_SHA::7})" --notes "APK d'envoi de fichiers .syx en USB (OXI One MKII, mode mise à jour)."
